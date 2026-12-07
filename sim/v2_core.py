@@ -51,8 +51,9 @@ class SensorCalibrator:
                 out.append(0.0)
                 continue
             amb = self.ambient[i] if adaptive else 0.0
-            s = clamp((r - self.bg[i] - amb) / span, 0.0, 1.0)
-            if adaptive and -0.25 < s < 0.15:
+            raw_norm = (r - self.bg[i] - amb) / span
+            s = clamp(raw_norm, 0.0, 1.0)
+            if adaptive and -0.25 < raw_norm < 0.15:
                 lim = 0.15 * abs(span)
                 target = clamp(r - self.bg[i], -lim, lim)
                 self.ambient[i] += 0.002 * (target - self.ambient[i])

@@ -125,7 +125,11 @@ void handleSerial() {
     char c = (char)Serial.read();
     if (c == 'b') captureCalibration(calBg, "bg");
     else if (c == 'l') captureCalibration(calLine, "line");
-    else if (c == 'r' && calValid) {
+    else if (c == 'r') {
+      if (!calValid) {
+        Serial.println(F("error=uncalibrated"));
+        continue;
+      }
       prevErr = errIntegral = filteredD = 0.0f;
       hadLine = false;
       lostMs = 0;
@@ -185,8 +189,9 @@ void loop() {
     float raw = (float)readMuxChannel(i);
     float span = calLine[i] - calBg[i];
     float amb = adaptiveMode ? calAmb[i] : 0.0f;
-    s[i] = clampf((raw - calBg[i] - amb) / span, 0.0f, 1.0f);
-    if (adaptiveMode && s[i] > -0.25f && s[i] < 0.15f) {
+    float rawNorm = (raw - calBg[i] - amb) / span;
+    s[i] = clampf(rawNorm, 0.0f, 1.0f);
+    if (adaptiveMode && rawNorm > -0.25f && rawNorm < 0.15f) {
       float lim = 0.15f * fabsf(span);
       calAmb[i] += 0.002f * (clampf(raw - calBg[i], -lim, lim) - calAmb[i]);
     }

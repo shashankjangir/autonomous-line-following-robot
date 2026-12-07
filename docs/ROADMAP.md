@@ -1,21 +1,21 @@
-# Engineering Roadmap: Autonomous Line Following Robot
+# Engineering roadmap
 
-Updated 15 October 2026. This is the governing implementation and validation guide. The >98% accuracy and >=30% improvement are acceptance targets, not measured achievements. Earlier example numbers and interview answers claiming completed trials were unsupported and have been removed. No physical trial evidence has been supplied.
+Updated 15 October 2026. This is my implementation and validation plan. The >98% accuracy and >=30% deviation reduction numbers are acceptance targets, not measured results yet.
 
-## 0. Current priority: simulation-first development
+## 0. Simulation-first workflow
 
-No hardware is currently available. Repository preparation and host tests are complete. The [Wokwi firmware demo](WOKWI.md) now covers the first simulation step, with user-confirmed calibration, steering and recovery checks. Closed-loop track modeling and comparative experiments remain the next milestones before physical Phases 1-5 below:
+Repo setup and host tests are in place, and the [Wokwi firmware demo](WOKWI.md) covers calibration, steering, and line-loss recovery checks. Before moving to physical Phases 1-5 below, the software milestones are:
 
-1. Completed initial exercise: [Uno firmware in Wokwi](https://wokwi.com/projects/477942843163696129), using potentiometers as controllable analog inputs and telemetry for motor commands.
-2. Build a **closed-loop multi-path track simulator** in Python with differential-drive kinematics, 8–16 reflectance channels, virtual encoders, and two-point sensor + motor calibration. Record geometry, motor/sensor assumptions, timestep, and random seeds.
-3. Train and validate a **sim-to-real learned controller / speed-cap policy** across diverse simulated tracks (curves, hairpins, S-bends, crossings, gaps, lighting offsets, and noise), retaining failed runs and scoring ground truth from simulated pose.
-4. Upgrade hardware to the **India-sourced ESP32 v2 platform** ([HARDWARE.md](HARDWARE.md), [HIGH_SPEED_DESIGN.md](HIGH_SPEED_DESIGN.md)): ESP32 DevKit, 8–16 channel IR array (SmartElex RLS-08 + CD74HC4067 mux), 1000 RPM GA12-N20 encoder motors, 34 mm wheels, and 2S LiPo with dual buck regulators; recalibrate sensors and encoder-speed maps on hardware, then run shadow-mode -> bounded active validation.
+1. Initial Wokwi check (done): [Uno firmware in Wokwi](https://wokwi.com/projects/477942843163696129) using potentiometers for analog sensor inputs and serial telemetry for motor commands.
+2. Closed-loop multi-path track simulator in Python (`sim/`): differential-drive kinematics, 8-16 reflectance channels, virtual encoders, and two-point sensor and motor calibration with recorded geometry, timesteps, and seeds.
+3. Sim-to-real speed-cap policy: train and validate `TinyMLP` across varied simulated tracks (curves, hairpins, S-bends, crossings, gaps, lighting offsets, and noise), keeping failed runs and scoring ground truth from simulated pose.
+4. Hardware upgrade to the India-sourced ESP32 v2 platform ([HARDWARE.md](HARDWARE.md), [HIGH_SPEED_DESIGN.md](HIGH_SPEED_DESIGN.md)): ESP32 DevKit, 8-16 channel IR array (SmartElex RLS-08 + CD74HC4067 mux), 1000 RPM GA12-N20 encoder motors, 34 mm wheels, and 2S LiPo with dual buck regulators. Recalibrate sensors and encoder speed maps on hardware, then run shadow-mode checks before active control.
 
-Manual input sweeps alone are firmware exercises, not autonomous tracking experiments. Physical phases remain a future validation path rather than a prerequisite for current software work.
+Manual knob sweeps only verify firmware logic; autonomous tracking needs closed-loop simulation and physical runs.
 
-## 1. Scope and specification
+## 1. Scope and specification (v1 baseline)
 
-Build a differential-drive Arduino Uno robot with calibrated QTR-3A analog inputs, TB6612FNG motor outputs, PD steering, dynamic PWM, bounded recovery and adaptive ambient compensation. The original six-channel code remains in `reference/original_six_sensor_code.txt` for reference. Optional ultrasonic and color features are retained, but disabled in the benchmark build so they do not change speed or stop criteria between fixed/adaptive trials.
+The v1 baseline is a differential-drive Arduino Uno robot with calibrated QTR-3A analog inputs, TB6612FNG motor outputs, PD steering, dynamic PWM, bounded recovery, and adaptive ambient compensation. The original six-channel sketch stays in `reference/original_six_sensor_code.txt`. Ultrasonic and color features are compiled out by default in the benchmark build so they do not alter speed or stop behavior between fixed and adaptive runs.
 
 | Requirement | Implementation / acceptance evidence | Current status |
 |---|---|---|
@@ -28,73 +28,68 @@ Build a differential-drive Arduino Uno robot with calibrated QTR-3A analog input
 
 ## 2. Control mathematics
 
-For each channel, span = line - background and s = clamp((raw - background - ambient)/span, 0, 1). Both polarities work; |span| must be at least 100. In fixed mode, ambient is omitted.
+For each channel, `span = line - background` and `s = clamp((raw - background - ambient)/span, 0, 1)`. Both polarities work, with `|span| >= 100`. Fixed mode skips `ambient`.
 
-A line is acquired when at least one strength exceeds 0.5. While acquired, error e = (s_right - s_left)/(s_left + s_center + s_right). Positive error turns right. This is a normalized sensor-space position proxy, not a calibrated displacement in millimeters. Symmetric patterns and intersections are ambiguous with only three sensors.
+A line is acquired when at least one channel exceeds 0.5. While acquired, `e = (s_right - s_left)/(s_left + s_center + s_right)`, where positive `e` turns right. This is a normalized sensor-space proxy rather than millimeters, and three sensors cannot disambiguate symmetric patterns or crossings.
 
-At nominal 10 ms intervals:
+At nominal 10 ms ticks:
 
-- rate = (e - previous_e) / elapsed_seconds
-- filtered_rate += 0.25 * (rate - filtered_rate)
-- correction = 115 * e + 2.0 * filtered_rate
-- base_PWM = 140 - 65 * |e|
-- left/right = clamp(base_PWM +/- correction, -255, 255)
+- `rate = (e - previous_e) / elapsed_seconds`
+- `filtered_rate += 0.25 * (rate - filtered_rate)`
+- `correction = 115 * e + 2.0 * filtered_rate`
+- `base_PWM = 140 - 65 * |e|`
+- `left/right = clamp(base_PWM +/- correction, -255, 255)`
 
-These are starting gains, not experimentally tuned values. Reverse PWM is allowed during sharp corrections. After loss, search toward the last error side for at most 800 ms, then latch a stop. Starting without a line stops immediately. Reacquisition resets derivative history. Physical coasting continues after zero commands.
+These are starting gains, not final tuned values. Reverse PWM is allowed on sharp turns. On line loss, the controller searches toward the last error side for up to 800 ms, then latches a stop; starting without a line stops immediately, and reacquisition resets derivative history.
 
-Adaptation is **per channel**, when its normalized value lies strictly between -0.25 and 0.15; it does not require all three to see background. Set target = clamp(raw - background, -0.15*|span|, +0.15*|span|), then ambient += 0.002*(target - ambient). The magnitude bound holds for both signal polarities. The slow update reduces sensitivity to gradual baseline drift but does not prove immunity to sunlight, glare, saturation or misclassification. At 100 Hz, the approximate filter time constant is 5 seconds while the gate is open.
+Ambient adaptation runs per channel when its unclamped normalized value sits strictly between -0.25 and 0.15, regardless of whether the other channels see background. It sets `target = clamp(raw - background, -0.15*|span|, +0.15*|span|)` and updates `ambient += 0.002*(target - ambient)` (about a 5-second time constant at 100 Hz while the gate is open). That handles gradual baseline drift without claiming immunity to direct sunlight, glare, or saturation.
 
 ## 3. Measurement definitions
 
 ### Physical path accuracy
 
-Use calibrated overhead video or another independent position reference. For each timestamp, record cumulative robot travel d in meters and signed cross-track displacement in millimeters. Choose the physical tolerance before collecting data and keep it identical across modes.
+Measure position using calibrated overhead video or another independent reference, logging cumulative travel `d` in meters and signed cross-track displacement in millimeters. Fix `tolerance_mm` before testing and keep it identical across modes.
 
-D_total = sum(delta_d); D_right = sum(delta_d * I(|cross_track_mm| <= tolerance_mm)). Accuracy = 100*D_right/D_total; the target is strictly >98%, not >=98%. Analyzer integration uses the earlier sample's error for each interval. Sample densely, especially on corners. Stationary periods add no distance, so report lap completion, elapsed time and interventions separately: a robot that stops early cannot pass a full-course test merely because its partial distance was accurate.
+`D_total = sum(delta_d)` and `D_right = sum(delta_d * I(|cross_track_mm| <= tolerance_mm))`, with `Accuracy = 100 * D_right / D_total`. The target is strictly `>98%`. The analyzer integrates each interval using the earlier sample's error, so sample densely around corners. Report lap completion, elapsed time, and interventions alongside accuracy so an early stop cannot look like a full-course pass.
 
-PWM is not measured wheel speed. The motors have no encoders, so onboard logs alone do not supply distance. `seen` and normalized error are useful diagnostics, not independent accuracy evidence. Logs are decimated to 10 Hz even though the control target is 100 Hz; timing counters describe internal cycles.
+Because v1 has no wheel encoders, PWM is not wheel speed and onboard logs cannot measure distance. `seen` and normalized error are diagnostics only, and logs are decimated to 10 Hz even though the control loop targets 100 Hz.
 
 ### Physical deviation reduction
 
-Use time-weighted external MAE = sum(|cross_track_mm|*delta_t)/sum(delta_t), including recovery and stopped periods. Reduction = 100*(MAE_fixed - MAE_adaptive)/MAE_fixed. A zero fixed baseline makes percentage reduction undefined. The target is >=30%; 28% does not pass it.
+Compute time-weighted external `MAE = sum(|cross_track_mm| * delta_t) / sum(delta_t)` across the full run, including recovery and stopped periods. `Reduction = 100 * (MAE_fixed - MAE_adaptive) / MAE_fixed` (undefined if `MAE_fixed` is zero). The target is `>=30%`.
 
-Telemetry-only MAE is reported in normalized units over acquired intervals with acquisition coverage beside it. Loss periods retain stale controller error, so they must not be treated as accurate zero-error measurements. This proxy cannot verify the 30% physical-deviation target.
+Telemetry-only MAE is reported in normalized units over acquired intervals alongside acquisition coverage. Loss periods hold stale error and are not counted as zero-error tracking.
 
-Collect at least ten matched pairs per lighting condition, alternate mode order, and report mean, variation and all failures. A single passing pair is preliminary evidence. Do not change the tolerance or omit failing runs to obtain a target result. A lamp's distance does not establish lux; use a meter or record illumination as unmeasured.
+Run at least ten matched pairs per lighting condition in alternating mode order, reporting mean, spread, and all failures. Only record lux when measured with a meter.
 
-## 4. Execution roadmap and completion gates
+## 4. Physical roadmap and gates
 
-Durations are estimates after parts and equipment are available, not an automatic schedule.
+### Phase 1: Hardware and track (pending physical work)
 
-### Phase 1 — Hardware and track (pending physical work)
+- Follow [HARDWARE.md](HARDWARE.md), checking common ground and supply voltages with motors disconnected.
+- Mount QTR-3A ~3 mm above the floor and 25-35 mm ahead of the axle.
+- Build an 8-12 m closed track with 19 mm matte black tape on white matte material: two >=1.5 m straights, >=30 cm-radius bends, two ~15 cm-radius quarter turns, and an S-curve. Measure the centerline length.
+- Save photos of wiring, sensor height, layout, and measured voltages.
 
-- Follow [HARDWARE.md](HARDWARE.md), verify common ground and supply voltage with motors disconnected.
-- Mount QTR-3A about 3 mm above the floor and 25-35 mm ahead of the axle.
-- Build an 8-12 m closed track with 19 mm matte black tape on white matte material: two >=1.5 m straights, broad >=30 cm-radius bends, two tighter approximately 15 cm-radius quarter turns, and an S-curve. Measure actual centerline length.
-- Keep photos of wiring, sensor height, layout, and measured supply voltages.
-- Gate: completed hardware checks and measured layout. Not yet verified.
+### Phase 2: Firmware, calibration, and bench checks
 
-### Phase 2 — Firmware, calibration and bench checks
+- Compile the baseline profile with the command in `README.md` and upload to the Uno port.
+- Calibrate all three sensors over a wide white sample, then a wide black sample at operating height.
+- With wheels raised, check forward direction, left/right steering, button stop, and the 800 ms line-loss timeout.
+- D3 open at reset selects adaptive mode; D3 grounded selects fixed mode. D2 cycles background calibration, line calibration, run, and stop. Serial `a`/`f` also switch modes and stop the motors.
 
-- Build the baseline profile with the command in README.md. Software compilation is complete; upload is pending an actual board/port.
-- Calibrate all three sensors on a wide white sample, then a wide black sample at operating height. A narrow strip under only the center sensor is not sufficient.
-- With wheels raised, verify forward direction, left/right correction, button stop and line-loss timeout.
-- D3 open at reset selects adaptive mode; D3 grounded selects fixed mode. D2 cycles background/line calibration/run/stop. Serial a/f also select mode and stop the robot.
-- Gate: physical calibration, direction and stop checks recorded. Not yet verified.
+### Phase 3: Baseline tracking and timing
 
-### Phase 3 — Baseline tracking and timing
+- Start at low PWM and tune one gain at a time, logging each change (lower `Kp` for sustained oscillation; lower speed before raising `Kd` for overshoot).
+- Complete at least three full laps before starting comparison trials, recording completions and interventions.
+- Check `max_dt_us` and `missed_ticks` under load (or use a logic analyzer for strict timing verification).
 
-- Start at low PWM and tune one gain at a time, recording each change. Suggested experiments: reduce Kp if sustained oscillation occurs; reduce speed before increasing Kd for overshoot. These are experiments, not guaranteed fixes.
-- Verify at least three full laps before the comparison campaign. Record completion and interventions.
-- Inspect max_dt_us and missed_ticks under load; use a logic analyzer if strict timing validation is needed. A nominal scheduler and a successful compile do not establish deterministic timing. Startup calibration and command handling are excluded from running-cycle timing; asynchronous interrupts still introduce jitter.
-- Gate: stable full-course baseline, actual timing evidence and documented fixed gains. Pending.
+### Phase 4: Paired illumination trials and analysis
 
-### Phase 4 — Paired illumination trials and analysis
-
-- Keep gains, course, battery range, tolerance, sensor height and calibration procedure fixed for both modes.
-- Use room lighting, a repeatable shadow/spotlight condition, and a repeatable glare gradient. Record lux only when measured. Allow a documented, identical warm-up protocol; adaptation takes seconds.
-- Use overhead video for untethered physical measurements. USB telemetry capture is a bench aid; a dragging cable can alter performance. Opening a serial port may reset the Uno, requiring recalibration.
-- Record each run separately and preserve original video/logs. See [logs/README.md](../logs/README.md) for measurement fields and metadata.
+- Hold gains, track, battery window, tolerance, sensor height, and calibration steps fixed across both modes.
+- Test room lighting, a repeatable shadow/spotlight setup, and a repeatable glare gradient with an identical warm-up protocol.
+- Measure untethered runs with overhead video so a USB cable does not drag on the chassis (note that opening serial on Uno also resets the board).
+- Save raw video and logs per run (see [logs/README.md](../logs/README.md)).
 
 ```powershell
 # Bench capture; replace COM5 with the actual port. Requires pyserial.
@@ -106,15 +101,14 @@ python scripts/analyze_telemetry.py logs/bench_fixed_01.csv
 python scripts/analyze_telemetry.py logs/fixed_ground_truth.csv logs/adaptive_ground_truth.csv --ground-truth --tolerance-mm 5
 ```
 
-- Gate: repeatable distance accuracy >98% with full-course completion and physical MAE reduction >=30% under the stated conditions. Pending, with no guaranteed outcome.
+Gate: repeatable distance accuracy `>98%` with full-course completion and physical MAE reduction `>=30%`.
 
-### Phase 5 — Report and resume claims
+### Phase 5: Report and summary
 
-- Archive firmware/profile, gains, raw evidence, calibration records, timing data, completed/failed runs, and computed metrics.
-- Describe what was measured, how tolerance was selected, and the lighting conditions. Report uncertainty/variation and limitations.
-- Only add numerical resume claims after the campaign supports them. Until then: "Implemented a three-channel line-following controller with calibrated reflectance sensing, PD steering, dynamic PWM and adaptive background compensation."
-- Gate: evidence-backed report; pending hardware trials.
+- Archive firmware/profile, gains, raw evidence, calibration records, timing data, all completed and failed runs, and computed metrics.
+- Document how tolerance was chosen, lighting conditions, variation across runs, and remaining limits.
+- Keep summary claims strictly tied to what has been measured (right now: three-channel calibrated reflectance sensing, PD steering, dynamic PWM, and bounded adaptive background compensation).
 
-## 5. Interview guide
+## 5. Technical notes
 
-Explain the algorithm and tradeoffs using the implemented equations. For performance questions, describe the measurement procedure and say trials are pending until real data exists. Dynamic PWM is intended to improve cornering; this project has not established that it eliminates overshoot or guarantees tire adhesion. Ambient adaptation is bounded and gated, not a universal optical-noise rejection guarantee.
+When explaining the controller, stick to the equations above and be explicit about what is simulated vs. measured on hardware. Dynamic PWM slows the robot into curves to help cornering, and ambient adaptation is a slow bounded drift filter, not universal optical-noise immunity.

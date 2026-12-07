@@ -24,6 +24,14 @@ class V2CoreTests(unittest.TestCase):
         self.assertAlmostEqual(s[5], 1.0, places=4)
         self.assertAlmostEqual(s[0], 0.0, places=4)
 
+        # Out-of-band glare (raw_norm < -0.25) must not drift ambient; in-band must.
+        glare = [900.0] * NUM_SENSORS
+        glare[0] = 1200.0  # span = -750 => raw_norm = -0.40
+        glare[1] = 850.0   # raw_norm = +0.067
+        cal.normalize(glare, adaptive=True)
+        self.assertEqual(cal.ambient[0], 0.0)
+        self.assertNotEqual(cal.ambient[1], 0.0)
+
     def test_controller_steering_and_lost_stop(self) -> None:
         ctrl = LineController()
         # Line on left (ir0..ir1) -> positive error -> turn left (v_l < v_r)
