@@ -1,10 +1,32 @@
 # Hardware Configuration & Wiring Guide
 
-This document describes the complete wiring and power distribution for the autonomous line follower robot with obstacle detection and RGB color recognition.
+This document describes both the **v2 ESP32 High-Speed Upgrade (India-Sourced)** and the **Legacy Arduino Uno R3 Baseline** (`firmware/LineFollower/`).
 
-The roadmap benchmark uses only the line sensors. HC-SR04 and TCS34725 are optional and disabled by default (ENABLE_ULTRASONIC / ENABLE_COLOR). Physical wiring and behavior have not been verified. Follow the phase gates in ROADMAP.md.
+---
 
-## Bill of Materials
+## v2 Upgrade Bill of Materials (India-Sourced)
+
+All primary components below are stocked by Indian suppliers (Robu.in, Evelta, Robocraze, MG Super Labs) or locally fabricated (2–3 mm acrylic / FR4 / 3D-printed chassis).
+
+| Component | Part / Specification | Purpose |
+|---|---|---|
+| **Microcontroller** | **ESP32-WROOM-32 (38-pin DevKit)** or **ESP32-S3 DevKit** | 240 MHz dual-core controller, hardware PWM/PCNT encoders, Wi-Fi/ESP-NOW telemetry, onboard ML inference |
+| **Reflectance Array** | **11-channel IR array** (2× SmartElex RLS-08 trimmed/used as 11 ch, or custom 11× TCRT5000 / QTR-8A + 3) | 11-channel line tracking at ~6.5 mm pitch (3.3 V-safe for ESP32) |
+| **Analog Multiplexer** | **CD74HC4067 16-Channel Analog Mux** | Reads all 11 sensor channels on a single **ADC1** pin (avoids ADC2/Wi-Fi conflict) |
+| **Motors + Encoders** | **2× GA12-N20 6 V 1000 RPM Micro Metal Gearmotor w/ Magnetic Encoder** | High top speed (~1.78 m/s on 34 mm wheels); throttled via closed-loop PI speed control |
+| **Wheels & Chassis** | **34 mm N20 Rubber Wheels** + N20 brackets + ball caster + 2–3 mm acrylic/3D-printed plate | Rigid lightweight differential-drive body (~90 mm track width) |
+| **Motor Driver** | **TB6612FNG** or **DRV8833** (or **3 A+ dual driver** e.g. Cytron MDD3A) | Dual H-bridge with 3.3 V logic compatibility; match current rating to reversal/stall current |
+| **Battery & Charger** | **2S 7.4 V 850–1000 mAh LiPo (25C–30C+)** + **IMAX B3 Pro / SkyRC e3** | High-discharge power pack + balance charger |
+| **Power Regulation** | **6 V Buck Converter** (motors) + **5 V Buck Converter** (ESP32 `VIN`) | Isolated motor/logic rails; **never feed >3.3 V into ESP32 GPIO/ADC pins** |
+
+> **ESP32 Pin-Planning Rules:**
+> 1. Use **ADC1** (`GPIO 32–39` on classic ESP32) for the mux `SIG` output; **ADC2** cannot be used when Wi-Fi/ESP-NOW is active.
+> 2. Power the sensor array and encoder pull-ups from **3.3 V** (or use level shifters) so no pin exceeds 3.3 V.
+> 3. Use hardware interrupt / PCNT-capable pins for left & right quadrature encoders (`A/B`) and LEDC-capable pins for `PWMA`/`PWMB`.
+
+---
+
+## Legacy Baseline Bill of Materials (Arduino Uno R3)
 
 | Component | Part / Specification | Purpose |
 |---|---|---|

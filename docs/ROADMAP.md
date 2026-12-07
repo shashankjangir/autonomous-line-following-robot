@@ -7,9 +7,9 @@ Updated 15 October 2026. This is the governing implementation and validation gui
 No hardware is currently available. Repository preparation and host tests are complete. The [Wokwi firmware demo](WOKWI.md) now covers the first simulation step, with user-confirmed calibration, steering and recovery checks. Closed-loop track modeling and comparative experiments remain the next milestones before physical Phases 1-5 below:
 
 1. Completed initial exercise: [Uno firmware in Wokwi](https://wokwi.com/projects/477942843163696129), using potentiometers as controllable analog inputs and telemetry for motor commands.
-2. Implement a closed-loop track model with robot motion, three reflectance channels and the same controller behavior. Record geometry, motor/sensor assumptions, timestep and random seeds.
-3. Run fixed/adaptive comparisons across curves, lighting offsets and noise, including failed runs. Derive ground truth from the simulated pose, not the controller's own error estimate.
-4. Publish reproducible scenarios, simulation-labeled results and limitations. Keep all numerical simulation claims separate from eventual hardware measurements.
+2. Build a **closed-loop multi-path track simulator** in Python with differential-drive kinematics, 8–16 reflectance channels, virtual encoders, and two-point sensor + motor calibration. Record geometry, motor/sensor assumptions, timestep, and random seeds.
+3. Train and validate a **sim-to-real learned controller / speed-cap policy** across diverse simulated tracks (curves, hairpins, S-bends, crossings, gaps, lighting offsets, and noise), retaining failed runs and scoring ground truth from simulated pose.
+4. Upgrade hardware to the **India-sourced ESP32 v2 platform** ([HARDWARE.md](HARDWARE.md), [HIGH_SPEED_DESIGN.md](HIGH_SPEED_DESIGN.md)): ESP32 DevKit, 8–16 channel IR array (SmartElex RLS-08 + CD74HC4067 mux), 1000 RPM GA12-N20 encoder motors, 34 mm wheels, and 2S LiPo with dual buck regulators; recalibrate sensors and encoder-speed maps on hardware, then run shadow-mode -> bounded active validation.
 
 Manual input sweeps alone are firmware exercises, not autonomous tracking experiments. Physical phases remain a future validation path rather than a prerequisite for current software work.
 

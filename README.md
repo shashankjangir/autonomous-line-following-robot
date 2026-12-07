@@ -1,6 +1,6 @@
 # Autonomous Line-Following Robot
 
-Arduino Uno firmware and analysis tools for a three-channel differential-drive line follower. The controller combines reflectance calibration, PD steering, dynamic PWM and bounded ambient compensation.
+Arduino Uno (v1 baseline) and ESP32 (v2 high-speed upgrade) firmware, Webots 3D simulation, and multi-path training/analysis tools for a differential-drive line follower. The v2 setup uses an 11-channel curved reflectance array (via CD74HC4067 mux), 1000 RPM GA12-N20 encoder motors, anti-windup PID steering, dynamic speed control, and a TinyMLP speed-cap model trained across multiple simulated tracks.
 
 **[Run the firmware demo in Wokwi](https://wokwi.com/projects/477942843163696129)**
 
@@ -10,24 +10,27 @@ Firmware builds and host tests pass. The Wokwi demo exercises calibration, steer
 
 ## Features
 
-- Three analog reflectance channels with two-point calibration.
-- PD steering with filtered derivative and reduced speed on curves.
-- Fixed/adaptive sensing modes and bounded line-loss recovery.
-- Nominal 100 Hz scheduling with timing and dropped-log diagnostics.
-- Telemetry analysis that distinguishes sensor proxies from measured physical accuracy.
-- Optional ultrasonic obstacle detection and color-marker behavior, disabled by default.
+- **v2 ESP32 + 11-sensor upgrade (`firmware/LineFollowerV2/`):** 11-channel curved IR array via CD74HC4067 mux (`ADC1`), NVS-persisted two-point calibration, dual quadrature encoders with inner wheel-speed PI loop, outer anti-windup PID steering, `TinyMLP` speed-cap (`ModelWeights.h`), and 20 kHz `LEDC` PWM.
+- **Multi-path simulator & trainer (`sim/`):** Closed-loop Python simulator modeling the 90 mm track width, 34 mm wheels, 1000 RPM limit, and 80 mm curved 11-sensor arc; trains `TinyMLP` across multiple tracks and exports `ModelWeights.h`.
+- **Webots R2027a 3D simulation (`webots/`):** Ready-to-run arena with 11 curved IR sensors, 1000 RPM wheel motors/encoders, generated 19 mm tape tracks, and shared `v2_core` controller.
+- **v1 Uno baseline (`firmware/LineFollower/`):** Three analog reflectance channels with two-point calibration, PD steering, dynamic PWM, bounded line-loss recovery, and nominal 100 Hz scheduling.
+- **Telemetry & tests (`scripts/`, `tests/`):** Python regression suite, C++ controller/scheduler checks, and telemetry analyzer.
 
 ## Repository layout
 
 ```text
 .github/workflows/       Automated host tests and Uno builds
-firmware/LineFollower/   Arduino sketch and controller/driver headers
+firmware/LineFollower/   v1 Arduino Uno sketch and controller/driver headers
+firmware/LineFollowerV2/ v2 ESP32 sketch and exported TinyMLP ModelWeights.h
+sim/                    Closed-loop 11-sensor multi-path simulator & TinyMLP trainer
+webots/                 Webots R2027a world, track textures, and Python controller
 scripts/                Test runner, telemetry analysis and serial capture
 tests/                  C++ and Python regression tests
-docs/                   Hardware, operation, roadmap and validation notes
+docs/                   Hardware, chassis research, roadmap and validation notes
 examples/telemetry/     Small documented parser example
 reference/              Original six-sensor sketch, archived as text
 logs/                   Local trial captures (data files ignored)
+graphify-out/           Knowledge graph map, HTML viewer, and GRAPH_REPORT.md
 ```
 
 `build/` contains generated output and local toolchains and is excluded from Git.
